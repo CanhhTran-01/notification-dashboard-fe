@@ -1,178 +1,110 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import toast from 'react-hot-toast';
 import { adminApi } from '../../api/adminApi';
-import type { DeadLetterEventResponse } from '../../types/admin';
+import { useDialogKeyboard } from '../../hooks/useDialogKeyboard';
+import type { DeadLetterEventResponse, PageModel } from '../../types/admin';
+import { formatDateTime, getErrorMessage, minimumLoadingDelay } from '../../utils/admin';
+import { DetailModal, EmptyState, ErrorNotice, Pagination } from './AdminUi';
+import { TableSkeleton } from './Skeletons';
 
-export function DeadLetterEventsTable() {
-  const [data, setData] = useState<DeadLetterEventResponse[]>([]);
+type DlqFilters = { resolved?: boolean; queueName?: string };
+
+export function DeadLetterEventsTable({ revision }: { revision: number }) {
+  const [resolvedDraft, setResolvedDraft] = useState('');
+  const [queueDraft, setQueueDraft] = useState('');
+  const [filters, setFilters] = useState<DlqFilters>({});
   const [page, setPage] = useState(0);
-  const [totalPages, setTotalPages] = useState(0);
-  const [resolved, setResolved] = useState<boolean | undefined>(undefined);
-  const [queueName, setQueueName] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const load = async (p = 0) => {
-    setLoading(true);
-    try {
-      const res = await adminApi.getDeadLetterEvents({
-        resolved,
-        queueName: queueName || undefined,
-        pageNumber: p,
-        pageSize: 10,
-      });
-
-      setData(res?.content ?? []);
-      setTotalPages(res?.totalPages ?? 0);
-      setPage(typeof res?.number === 'number' ? res.number : p);
-    } catch (e) {
-      console.error(e);
-      alert('Failed to load dead letter events');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [pageSize, setPageSize] = useState(10);
+  const [data, setData] = useState<PageModel<DeadLetterEventResponse> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [selected, setSelected] = useState<DeadLetterEventResponse | null>(null);
+  const [confirmReplay, setConfirmReplay] = useState(false);
+  const [replaying, setReplaying] = useState(false);
+  const [replayError, setReplayError] = useState('');
+  const replayDialogRef = useDialogKeyboard<HTMLDivElement>(() => setConfirmReplay(false), confirmReplay);
 
   useEffect(() => {
-    load(0);
-  }, [resolved]);
+    const controller = new AbortController();
+    setLoading(true); setError('');
+    void Promise.allSettled([
+      adminApi.getDeadLetterEvents({ ...filters, pageNumber: page, pageSize }, controller.signal),
+      minimumLoadingDelay(),
+    ]).then(([result]) => {
+      if (controller.signal.aborted) return;
+      if (result.status === 'fulfilled') {
+        if (page > 0 && result.value.page.totalPages <= page) { setPage(0); return; }
+        setData(result.value);
+      } else { setData(null); setError(getErrorMessage(result.reason)); }
+      setLoading(false);
+    });
+    return () => controller.abort();
+  }, [filters, page, pageSize, revision, refresh]);
 
-  const handleReplay = async (id: string, qn: string) => {
-    if (!confirm(`Replay event from queue "${qn}"?`)) return;
-    try {
-      await adminApi.replay(id, qn);
-      alert('Replay triggered');
-      load(page);
-    } catch (e) {
-      alert(String(e));
-    }
+  const apply = (event: React.FormEvent) => {
+    event.preventDefault();
+    setPage(0);
+    setFilters({
+      ...(resolvedDraft ? { resolved: resolvedDraft === 'true' } : {}),
+      ...(queueDraft.trim() ? { queueName: queueDraft.trim() } : {}),
+    });
   };
 
-  return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-      <div className="px-6 py-4 border-b space-y-3">
-        <div className="flex justify-between items-center">
-          <h2 className="text-lg font-semibold text-gray-800">Dead Letter Events</h2>
-          <button
-            onClick={() => load(page)}
-            className="text-sm px-3 py-1.5 bg-gray-100 hover:bg-gray-200 rounded-lg"
-          >
-            Refresh
-          </button>
-        </div>
+  const replay = async () => {
+    if (!selected) return;
+    setReplaying(true); setReplayError('');
+    try {
+      await adminApi.replay(selected.id, selected.queueName);
+      setConfirmReplay(false); setSelected(null);
+      setRefresh(value => value + 1);
+      toast.success('Đã publish lại event vào external exchange và đánh dấu resolved. Các kênh có thể vẫn đang xử lý.');
+    } catch (cause) { setReplayError(getErrorMessage(cause)); }
+    finally { setReplaying(false); }
+  };
 
-        <div className="flex flex-wrap gap-3 items-center">
-          <select
-            value={resolved === undefined ? '' : String(resolved)}
-            onChange={(e) =>
-              setResolved(e.target.value === '' ? undefined : e.target.value === 'true')
-            }
-            className="border rounded-lg px-3 py-1.5 text-sm"
-          >
-            <option value="">All</option>
-            <option value="false">Unresolved</option>
-            <option value="true">Resolved</option>
-          </select>
-
-          <input
-            placeholder="Queue name filter"
-            value={queueName}
-            onChange={(e) => setQueueName(e.target.value)}
-            className="border rounded-lg px-3 py-1.5 text-sm w-48"
-          />
-
-          <button
-            onClick={() => load(0)}
-            className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-sm"
-          >
-            Apply
-          </button>
-        </div>
+  return <div className="page-stack">
+    <div className="context-strip context-rose"><strong>Dead-Letter Queue</strong><span>Replay dùng ID dead-letter và queueName của bản ghi. BE hiện luôn publish vào external exchange, kể cả event gốc từ IN_APP.</span></div>
+    <section className="panel">
+      <div className="panel-header"><div><span className="eyebrow">Tìm kiếm DLQ</span><h2>Bộ lọc event</h2></div></div>
+      <form className="filter-panel" onSubmit={apply}><div className="filter-grid dlq-filter-grid">
+        <label className="field"><span>Trạng thái</span><select className="select" value={resolvedDraft} onChange={event => setResolvedDraft(event.target.value)}><option value="">Tất cả</option><option value="false">Chưa resolved</option><option value="true">Đã resolved</option></select></label>
+        <label className="field"><span>Queue name</span><input className="input mono" value={queueDraft} onChange={event => setQueueDraft(event.target.value)} placeholder="Tên queue" /></label>
+      </div><div className="filter-footer dlq-filter-footer"><span className="filter-hint">Queue name dùng để tìm bản ghi, không chọn routing replay.</span><div className="filter-actions"><button type="button" className="button button-quiet" onClick={() => { setResolvedDraft(''); setQueueDraft(''); setPage(0); setFilters({}); }}>Xóa lọc</button><button className="button button-primary">Áp dụng</button></div></div></form>
+    </section>
+    <section className="panel">
+      <div className="panel-header"><div><span className="eyebrow">Broker events</span><h2>Danh sách dead-letter</h2></div><button className="button button-secondary" onClick={() => setRefresh(value => value + 1)}>Làm mới</button></div>
+      {loading ? <TableSkeleton columns={7} rows={6} /> : error ? <ErrorNotice message={error} onRetry={() => setRefresh(value => value + 1)} /> : data && <>
+        {data.content.length === 0 ? <EmptyState title="Không có event phù hợp" description="Hãy đổi bộ lọc hoặc kiểm tra dữ liệu DLQ trên BE." /> :
+          <div className="table-wrap"><table className="data-table"><thead><tr><th>Dead-letter ID</th><th>Queue</th><th>Lý do lỗi</th><th>Retry</th><th>Trạng thái</th><th>Thời điểm tạo</th><th></th></tr></thead><tbody>
+            {data.content.map(event => <tr key={event.id}>
+              <td data-label="Dead-letter ID"><button className="text-link mono" title={event.id} onClick={() => setSelected(event)}>{event.id.slice(0, 8)}…</button></td>
+              <td data-label="Queue"><span className="code-label" title={event.queueName}>{event.queueName}</span></td>
+              <td data-label="Lý do lỗi"><span className="error-clamp" title={event.errorReason}>{event.errorReason || '—'}</span></td>
+              <td data-label="Retry" className="mono">{event.retryCount}</td>
+              <td data-label="Trạng thái"><span className={`badge ${event.resolved ? 'resolved' : 'unresolved'}`}>{event.resolved ? 'RESOLVED' : 'CHƯA XỬ LÝ'}</span></td>
+              <td data-label="Thời điểm tạo" className="mono subdued">{formatDateTime(event.createdAt)}</td>
+              <td data-label="Chi tiết"><button className="button button-table" onClick={() => setSelected(event)}>Chi tiết</button></td>
+            </tr>)}
+          </tbody></table></div>}
+        <Pagination data={data} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={size => { setPage(0); setPageSize(size); }} />
+      </>}
+    </section>
+    {selected && <DetailModal eyebrow="Chi tiết dead-letter event" title="Event DLQ" onClose={() => { setSelected(null); setConfirmReplay(false); }} suspended={confirmReplay}>
+      <div className="detail-stack"><div className="detail-heading"><div className="mono detail-id">{selected.id}</div><span className={`badge ${selected.resolved ? 'resolved' : 'unresolved'}`}>{selected.resolved ? 'RESOLVED' : 'CHƯA XỬ LÝ'}</span></div>
+        {!selected.resolved && <button className="button button-danger" onClick={() => { setReplayError(''); setConfirmReplay(true); }}>Replay event</button>}
+        <section className="detail-section"><h3>Thông tin event</h3><dl className="detail-grid"><div className="detail-wide"><dt>Queue name</dt><dd className="mono">{selected.queueName}</dd></div><div><dt>Số lần retry</dt><dd>{selected.retryCount}</dd></div><div><dt>Thời điểm tạo</dt><dd className="mono">{formatDateTime(selected.createdAt)}</dd></div><div className="detail-wide"><dt>Lý do lỗi</dt><dd className="error-text">{selected.errorReason || '—'}</dd></div></dl></section>
+        <section className="detail-section"><h3>Payload gốc</h3><pre className="json-view">{selected.payload}</pre></section>
+        <p className="data-note">Replay publish vào external exchange và đánh dấu resolved sau khi gọi publish; phản hồi 204 không xác nhận kênh đã gửi xong.</p>
       </div>
-
-      {loading ? (
-        <div className="p-8 text-center text-gray-500">Loading…</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-gray-50 text-left text-gray-600">
-              <tr>
-                <th className="px-4 py-3">ID</th>
-                <th className="px-4 py-3">Queue</th>
-                <th className="px-4 py-3">Error</th>
-                <th className="px-4 py-3">Retries</th>
-                <th className="px-4 py-3">Resolved</th>
-                <th className="px-4 py-3">Created</th>
-                <th className="px-4 py-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.map((e) => (
-                <tr key={e.id} className="border-t hover:bg-gray-50">
-                  <td className="px-4 py-3 font-mono text-xs">{e.id.slice(0, 8)}…</td>
-                  <td className="px-4 py-3">{e.queueName}</td>
-                  <td className="px-4 py-3 max-w-xs truncate text-red-600" title={e.errorReason}>
-                    {e.errorReason}
-                  </td>
-                  <td className="px-4 py-3">{e.retryCount}</td>
-                  <td className="px-4 py-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-xs ${
-                        e.resolved
-                          ? 'bg-green-50 text-green-700'
-                          : 'bg-amber-50 text-amber-700'
-                      }`}
-                    >
-                      {e.resolved ? 'Yes' : 'No'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-xs">
-                    {new Date(e.createdAt).toLocaleString()}
-                  </td>
-                  <td className="px-4 py-3">
-                    {!e.resolved && (
-                      <button
-                        onClick={() => handleReplay(e.id, e.queueName)}
-                        className="text-green-600 hover:underline text-xs"
-                      >
-                        Replay
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {data.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-gray-400">
-                    No dead-letter events
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Pagination - đã sửa NaN */}
-      <div className="px-6 py-3 border-t flex justify-between items-center text-sm">
-        <span>
-          Page {Number.isFinite(page) ? page + 1 : 1} of {totalPages > 0 ? totalPages : 1}
-        </span>
-        <div className="space-x-2">
-          <button
-            disabled={page <= 0}
-            onClick={() => load(page - 1)}
-            className="px-3 py-1 border rounded disabled:opacity-40"
-          >
-            Prev
-          </button>
-          <button
-            disabled={page + 1 >= totalPages}
-            onClick={() => load(page + 1)}
-            className="px-3 py-1 border rounded disabled:opacity-40"
-          >
-            Next
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+    </DetailModal>}
+    {selected && confirmReplay && createPortal(<div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setConfirmReplay(false); }}><div className="modal" ref={replayDialogRef} role="dialog" aria-modal="true" aria-labelledby="replay-title">
+      <span className="eyebrow">Xác nhận thao tác</span><h2 id="replay-title">Replay event DLQ?</h2>
+      <p className="muted">Event sẽ được publish lại vào external exchange. Queue name dưới đây chỉ dùng để tìm đúng bản ghi.</p>
+      <div className="info-box mono">{selected.queueName}<small>{selected.id}</small></div>
+      {replayError && <p className="field-error" role="alert">{replayError}</p>}
+      <div className="modal-actions"><button className="button button-secondary" autoFocus onClick={() => setConfirmReplay(false)}>Hủy</button><button className="button button-danger" disabled={replaying} onClick={() => void replay()}>{replaying ? 'Đang replay…' : 'Xác nhận replay'}</button></div>
+    </div></div>, document.body)}
+  </div>;
 }

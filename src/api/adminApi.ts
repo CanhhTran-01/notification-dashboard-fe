@@ -2,29 +2,89 @@ import type {
   ApiResponse,
   CreateNotificationRequest,
   DeadLetterEventResponse,
+  NotificationFilters,
+  NotificationLog,
   NotificationResponse,
-  Page,
-  ScheduleNotificationRequest,
+  NotificationStats,
+  PageModel,
   UpdateFailedNotificationRequest,
 } from '../types/admin';
 
-const BASE = '/api/v1/admin'; // proxy this in vite.config.ts to your Spring Boot
+const BASE = '/api/v1/admin';
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    ...options,
+export class ApiError extends Error {
+  status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${BASE}${path}`, {
+      ...options,
+      headers: {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...options.headers,
+      },
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    throw new ApiError('Không kết nối được BE. Kiểm tra URL proxy và trạng thái dịch vụ.');
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  let body: ApiResponse<T> | null = null;
+  try {
+    body = await response.json() as ApiResponse<T>;
+  } catch {
+    // A proxy or server error can return an empty or non-JSON body.
+  }
+
+  if (!response.ok || !body?.success) {
+    const fallback = response.status === 502 || response.status === 503
+      ? 'Không kết nối được BE qua proxy. Kiểm tra URL và trạng thái dịch vụ.'
+      : response.status >= 500
+      ? 'Dịch vụ đang gặp lỗi. Vui lòng thử lại.'
+      : `Yêu cầu thất bại (HTTP ${response.status}).`;
+    throw new ApiError(body?.message || fallback, response.status);
+  }
+  return body.data;
+}
+
+function query(params: Record<string, string | number | boolean | undefined>) {
+  const search = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== '') search.set(key, String(value));
   });
-  if (res.status === 204) return undefined as T;
-  const json: ApiResponse<T> = await res.json();
-  if (!json.success) throw new Error(json.message || 'Request failed');
-  return json.data;
+  return search.toString();
 }
 
 export const adminApi = {
-  getFailedNotifications: (pageNumber = 0, pageSize = 10) =>
-    request<Page<NotificationResponse>>(
-      `${BASE}/notifications/failed?pageNumber=${pageNumber}&pageSize=${pageSize}`
+  getNotifications: (filters: NotificationFilters, pageNumber = 0, pageSize = 10, signal?: AbortSignal) =>
+    request<PageModel<NotificationResponse>>(
+      `/notifications?${query({ ...filters, pageNumber, pageSize })}`,
+      { signal },
+    ),
+
+  getNotification: (id: string, signal?: AbortSignal) =>
+    request<NotificationResponse>(`/notifications/${encodeURIComponent(id)}`, { signal }),
+
+  getNotificationLogs: (id: string, signal?: AbortSignal) =>
+    request<NotificationLog[]>(`/notifications/${encodeURIComponent(id)}/logs`, { signal }),
+
+  getStats: (filters: NotificationFilters, signal?: AbortSignal) =>
+    request<NotificationStats>(`/notifications/stats?${query({ ...filters })}`, { signal }),
+
+  getFailedNotifications: (pageNumber = 0, pageSize = 10, signal?: AbortSignal) =>
+    request<PageModel<NotificationResponse>>(
+      `/notifications/failed?${query({ pageNumber, pageSize })}`,
+      { signal },
     ),
 
   getDeadLetterEvents: (params: {
@@ -32,39 +92,33 @@ export const adminApi = {
     queueName?: string;
     pageNumber?: number;
     pageSize?: number;
-  }) => {
-    const q = new URLSearchParams();
-    if (params.resolved !== undefined) q.set('resolved', String(params.resolved));
-    if (params.queueName) q.set('queueName', params.queueName);
-    q.set('pageNumber', String(params.pageNumber ?? 0));
-    q.set('pageSize', String(params.pageSize ?? 10));
-    return request<Page<DeadLetterEventResponse>>(`${BASE}/dead-letter-events?${q}`);
-  },
+  }, signal?: AbortSignal) =>
+    request<PageModel<DeadLetterEventResponse>>(
+      `/dead-letter-events?${query({ ...params })}`,
+      { signal },
+    ),
 
   createDraft: (body: CreateNotificationRequest) =>
-    request<NotificationResponse>(`${BASE}/notifications`, {
-      method: 'POST',
-      body: JSON.stringify(body),
+    request<NotificationResponse>('/notifications', {
+      method: 'POST', body: JSON.stringify(body),
     }),
 
-  schedule: (id: string, body: ScheduleNotificationRequest) =>
-    request<NotificationResponse>(`${BASE}/notifications/${id}/schedule`, {
-      method: 'POST',
-      body: JSON.stringify(body),
+  schedule: (id: string, scheduledAt: string) =>
+    request<NotificationResponse>(`/notifications/${encodeURIComponent(id)}/schedule`, {
+      method: 'POST', body: JSON.stringify({ scheduledAt }),
     }),
 
   updateFailed: (id: string, body: UpdateFailedNotificationRequest) =>
-    request<NotificationResponse>(`${BASE}/notifications/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(body),
+    request<NotificationResponse>(`/notifications/${encodeURIComponent(id)}`, {
+      method: 'PUT', body: JSON.stringify(body),
     }),
 
   retry: (id: string) =>
-    request<void>(`${BASE}/notifications/${id}/retry`, { method: 'POST' }),
+    request<void>(`/notifications/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
 
   replay: (id: string, queueName: string) =>
     request<void>(
-      `${BASE}/dead-letter-events/${id}/replay?queueName=${encodeURIComponent(queueName)}`,
-      { method: 'POST' }
+      `/dead-letter-events/${encodeURIComponent(id)}/replay?${query({ queueName })}`,
+      { method: 'POST' },
     ),
 };

@@ -1,13 +1,18 @@
-export type Channel = 'EMAIL' | 'SMS' | 'PUSH' | 'IN_APP';
-export type EventType =
-  | 'OTP_LOGIN' | 'PASSWORD_RESET' | 'ACCOUNT_VERIFIED'
-  | 'WELCOME' | 'ACCOUNT_LOCKED' | 'ORDER_CONFIRMED' | 'GLOBAL';
-export type ServiceSource =
-  | 'IDENTITY_SERVICE' | 'ECOMMERCE_SERVICE' | 'CHAT_SERVICE'
-  | 'SOCIAL_MEDIA_SERVICE' | 'NOTIFICATION_SERVICE' | 'GLOBAL';
-export type NotificationStatus =
-  | 'UNKNOWN' | 'DRAFT' | 'CANCELLED' | 'PENDING' | 'PROCESSING'
-  | 'RETRYING' | 'SENT' | 'FAILED';
+export const CHANNELS = ['EMAIL', 'IN_APP', 'PUSH'] as const;
+export const SOURCES = ['IDENTITY_SERVICE', 'EDUHUB_SERVICE', 'GLOBAL'] as const;
+export const EVENT_TYPES = [
+  'OTP_LOGIN', 'PASSWORD_RESET', 'ACCOUNT_VERIFIED', 'WELCOME',
+  'ACCOUNT_LOCKED', 'ORDER_CONFIRMED', 'GLOBAL',
+] as const;
+export const STATUSES = [
+  'UNKNOWN', 'DRAFT', 'CANCELLED', 'PENDING',
+  'PROCESSING', 'RETRYING', 'SENT', 'FAILED',
+] as const;
+
+export type Channel = typeof CHANNELS[number];
+export type ServiceSource = typeof SOURCES[number];
+export type EventType = typeof EVENT_TYPES[number];
+export type NotificationStatus = typeof STATUSES[number];
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -18,19 +23,58 @@ export interface ApiResponse<T> {
 
 export interface NotificationResponse {
   id: string;
+  eventId: string;
+  source: ServiceSource;
   eventType: EventType;
-  isRead?: boolean;
-  payload?: Record<string, unknown>;
-  sentAt?: string;
-  createdAt?: string;
-  recipientId?: string;
-  recipientContact?: string;
-  channel?: Channel;
+  recipientId: string | null;
+  recipientContact: string | null;
+  channel: Channel;
+  status: NotificationStatus;
+  payload: Record<string, unknown> | null;
+  errorMessage: string | null;
+  retryCount: number;
+  maxRetries: number;
+  scheduledAt: string | null;
+  nextRetryTime: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  isRead: boolean | null;
+  readAt: string | null;
+}
+
+export interface NotificationLog {
+  id: string;
+  oldStatus: NotificationStatus | null;
+  newStatus: NotificationStatus;
+  message: string | null;
+  createdAt: string;
+}
+
+export interface NotificationStats {
+  totalNotifications: number;
+  byStatus: Record<NotificationStatus, number>;
+  byChannel: Record<Channel, number>;
+  bySource: Record<ServiceSource, number>;
+}
+
+export interface NotificationFilters {
   status?: NotificationStatus;
-  errorMessage?: string;
-  retryCount?: number;
-  scheduledAt?: string;
-  nextRetryTime?: string;
+  channel?: Channel;
+  source?: ServiceSource;
+  recipientId?: string;
+  eventId?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface PageModel<T> {
+  content: T[];
+  page: {
+    size: number;
+    number: number;
+    totalElements: number;
+    totalPages: number;
+  };
 }
 
 export interface DeadLetterEventResponse {
@@ -50,23 +94,10 @@ export interface CreateNotificationRequest {
   recipientContact: string;
   channel: Channel;
   eventType: EventType;
-  payload?: Record<string, unknown>;
-}
-
-export interface ScheduleNotificationRequest {
-  scheduledAt: string; // ISO LocalDateTime
+  payload: Record<string, unknown>;
 }
 
 export interface UpdateFailedNotificationRequest {
-  recipientContact?: string;
   payload?: Record<string, unknown>;
   errorMessage?: string;
-}
-
-export interface Page<T> {
-  content: T[];
-  totalElements: number;
-  totalPages: number;
-  number: number; // current page
-  size: number;
 }

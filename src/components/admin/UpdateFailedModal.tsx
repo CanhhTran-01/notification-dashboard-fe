@@ -1,84 +1,50 @@
 import { useState } from 'react';
 import { adminApi } from '../../api/adminApi';
-import type { NotificationResponse, UpdateFailedNotificationRequest } from '../../types/admin';
+import { useDialogKeyboard } from '../../hooks/useDialogKeyboard';
+import type { NotificationResponse } from '../../types/admin';
+import { getErrorMessage, parseJsonObject } from '../../utils/admin';
 
-export function UpdateFailedModal({
-  item,
-  onClose,
-  onSuccess,
-}: {
+export function UpdateFailedModal({ item, onClose, onSuccess }: {
   item: NotificationResponse;
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const [contact, setContact] = useState(item.recipientContact || '');
-  const [errorMessage, setErrorMessage] = useState(item.errorMessage || '');
-  const [payloadStr, setPayloadStr] = useState(
-    item.payload ? JSON.stringify(item.payload, null, 2) : '{}'
-  );
-  const [loading, setLoading] = useState(false);
+  const [payload, setPayload] = useState(JSON.stringify(item.payload ?? {}, null, 2));
+  const [errorMessage, setErrorMessage] = useState(item.errorMessage ?? '');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const dialogRef = useDialogKeyboard<HTMLFormElement>(onClose);
 
-  const submit = async () => {
-    setLoading(true);
-    try {
-      const body: UpdateFailedNotificationRequest = {
-        recipientContact: contact || undefined,
-        errorMessage: errorMessage || undefined,
-        payload: JSON.parse(payloadStr || '{}'),
-      };
-      await adminApi.updateFailed(item.id, body);
-      onSuccess();
-    } catch (e) {
-      alert(String(e));
-    } finally {
-      setLoading(false);
-    }
+  const format = () => {
+    try { setPayload(JSON.stringify(parseJsonObject(payload), null, 2)); setError(''); }
+    catch (cause) { setError(getErrorMessage(cause)); }
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6">
-        <h3 className="text-lg font-semibold mb-4">Update Failed Notification</h3>
-        <div className="space-y-3">
-          <div>
-            <label className="block text-sm font-medium mb-1">Recipient Contact</label>
-            <input
-              value={contact}
-              onChange={(e) => setContact(e.target.value)}
-              className="w-full border rounded-lg px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Error Message</label>
-            <input
-              value={errorMessage}
-              onChange={(e) => setErrorMessage(e.target.value)}
-              className="w-full border rounded-lg px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium mb-1">Payload (JSON)</label>
-            <textarea
-              value={payloadStr}
-              onChange={(e) => setPayloadStr(e.target.value)}
-              rows={5}
-              className="w-full border rounded-lg px-3 py-2 text-sm font-mono"
-            />
-          </div>
-        </div>
-        <div className="flex justify-end gap-2 mt-5">
-          <button onClick={onClose} className="px-4 py-2 border rounded-lg text-sm">
-            Cancel
-          </button>
-          <button
-            onClick={submit}
-            disabled={loading}
-            className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm disabled:opacity-50"
-          >
-            {loading ? 'Saving…' : 'Update'}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    let parsed: Record<string, unknown>;
+    try { parsed = parseJsonObject(payload); }
+    catch (cause) { setError(getErrorMessage(cause)); return; }
+    setSaving(true); setError('');
+    try {
+      await adminApi.updateFailed(item.id, { payload: parsed, errorMessage });
+      onSuccess();
+    } catch (cause) { setError(getErrorMessage(cause)); }
+    finally { setSaving(false); }
+  };
+
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <form className="modal modal-wide" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="edit-title" onSubmit={submit}>
+      <span className="eyebrow">Thông báo FAILED</span><h2 id="edit-title">Sửa nội dung trước khi retry</h2>
+      <p className="muted">Payload mới thay toàn bộ payload cũ. Lưu nội dung không tự gửi lại thông báo.</p>
+      <div className="info-box"><span className="mono">{item.id}</span><small>Nơi nhận hiện tại: {item.recipientContact || '—'} · API này không đổi nơi nhận.</small></div>
+      <label className="field"><span>Thông điệp lỗi</span>
+        <input className="input" autoFocus value={errorMessage} onChange={event => setErrorMessage(event.target.value)} />
+      </label>
+      <div className="field-heading"><label htmlFor="failed-payload">Payload JSON *</label><button type="button" className="text-link" onClick={format}>Định dạng JSON</button></div>
+      <textarea id="failed-payload" className="textarea code-editor" rows={11} spellCheck={false} value={payload} onChange={event => { setPayload(event.target.value); setError(''); }} />
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="modal-actions"><button type="button" className="button button-secondary" onClick={onClose}>Hủy</button><button className="button button-primary" disabled={saving}>{saving ? 'Đang lưu…' : 'Lưu nội dung'}</button></div>
+    </form>
+  </div>;
 }
