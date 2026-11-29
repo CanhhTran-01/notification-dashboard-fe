@@ -9,8 +9,7 @@ import type {
   PageModel,
   UpdateFailedNotificationRequest,
 } from '../types/admin';
-
-const BASE = '/api/v1/admin';
+import { API_BASE_URL } from '../config';
 
 export class ApiError extends Error {
   status?: number;
@@ -25,7 +24,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${BASE}${path}`, {
+    response = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),

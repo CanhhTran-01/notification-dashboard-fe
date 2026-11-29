@@ -4,20 +4,16 @@
 
 ## Chạy local
 
-Yêu cầu Node.js tương thích với Vite 8, sau đó:
+Yêu cầu Node.js tương thích với Vite 8. Khi cài đặt project lần đầu, sao chép [`.env.example`](./.env.example) thành [`.env`](./.env), sửa giá trị theo môi trường rồi chạy:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Vite chạy tại `http://localhost:5174` và proxy `/api` sang `http://localhost:8080` theo mặc định. Nếu BE ở địa chỉ khác, tạo `.env.local` tại gốc project:
+`DEV_PORT` là cổng Vite; `VITE_API_BASE_URL` là URL gốc mà trình duyệt gọi; `API_PROXY_PATH` và `API_PROXY_TARGET` cấu hình proxy khi chạy dev. Với URL tương đối như trong [`.env.example`](./.env.example), FE gọi qua proxy Vite, nên REST không cần cấu hình CORS. Nếu đổi prefix API, cập nhật cả `VITE_API_BASE_URL` và `API_PROXY_PATH` cho khớp. Nếu dùng URL BE tuyệt đối trong `VITE_API_BASE_URL`, BE cần cho phép CORS từ origin của FE.
 
-```dotenv
-API_PROXY_TARGET=http://localhost:8080
-```
-
-Thay giá trị bằng URL BE thực tế rồi khởi động lại Vite. FE luôn gọi URL tương đối `/api/v1/admin/...`, không cần cấu hình CORS cho REST khi dùng proxy này. Khi triển khai, reverse proxy của môi trường cần chuyển `/api` tới BE.
+Có thể dùng `.env.local` (đã được Git bỏ qua) để ghi đè giá trị trên máy riêng. Sau khi sửa biến môi trường, khởi động lại Vite; khi triển khai bản tĩnh, build lại FE để cập nhật biến `VITE_`. Reverse proxy của môi trường triển khai cần chuyển prefix API tương ứng tới BE. Không đặt khóa bí mật vào biến `VITE_` vì giá trị được đưa vào bundle trình duyệt.
 
 ## Chức năng
 

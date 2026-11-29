@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import toast, { Toaster } from 'react-hot-toast';
+import { API_BASE_URL } from '../config';
 import { CreateDraftForm } from '../components/admin/CreateDraftForm';
 import { DashboardOverview } from '../components/admin/DashboardOverview';
 import { DeadLetterEventsTable } from '../components/admin/DeadLetterEventsTable';
@@ -111,7 +112,7 @@ export function AdminDashboard() {
     </aside>
 
     <div className="workspace">
-      <header className="topbar"><div className="breadcrumbs"><span>Notification Service</span><Icon name="arrow" size={15} /><strong>{current.label}</strong></div><div className="topbar-actions"><span className="api-tag">/api/v1/admin</span><button className="button button-secondary" onClick={() => setRevision(value => value + 1)}><Icon name="refresh" size={16} />Làm mới</button></div></header>
+      <header className="topbar"><div className="breadcrumbs"><span>Notification Service</span><Icon name="arrow" size={15} /><strong>{current.label}</strong></div><div className="topbar-actions"><span className="api-tag" title={API_BASE_URL}>{API_BASE_URL}</span><button className="button button-secondary" onClick={() => setRevision(value => value + 1)}><Icon name="refresh" size={16} />Làm mới</button></div></header>
       <main className="page-content">
         <div className="page-intro"><div><h1>{current.label}</h1><p>{current.description}</p></div><button className="button button-primary" onClick={openDraft}><Icon name="create" size={17} />Tạo draft</button></div>
         <PageTransition key={tab} tab={tab}>
