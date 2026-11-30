@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-`DEV_PORT` là cổng Vite; `VITE_API_BASE_URL` là URL gốc mà trình duyệt gọi; `API_PROXY_PATH` và `API_PROXY_TARGET` cấu hình proxy khi chạy dev. Với URL tương đối như trong [`.env.example`](./.env.example), FE gọi qua proxy Vite, nên REST không cần cấu hình CORS. Nếu đổi prefix API, cập nhật cả `VITE_API_BASE_URL` và `API_PROXY_PATH` cho khớp. Nếu dùng URL BE tuyệt đối trong `VITE_API_BASE_URL`, BE cần cho phép CORS từ origin của FE.
+`DEV_PORT` là cổng Vite; cấu hình mẫu dùng cổng `5174` và Vite sẽ báo lỗi nếu cổng này đang bận. `VITE_API_BASE_URL` là URL gốc mà trình duyệt gọi; `API_PROXY_PATH` và `API_PROXY_TARGET` cấu hình proxy khi chạy dev. Với URL tương đối như trong [`.env.example`](./.env.example), FE gọi qua proxy Vite, nên REST không cần cấu hình CORS. Nếu đổi prefix API, cập nhật cả `VITE_API_BASE_URL` và `API_PROXY_PATH` cho khớp. Nếu dùng URL BE tuyệt đối trong `VITE_API_BASE_URL`, BE cần cho phép CORS từ origin của FE.
 
 Có thể dùng `.env.local` (đã được Git bỏ qua) để ghi đè giá trị trên máy riêng. Sau khi sửa biến môi trường, khởi động lại Vite; khi triển khai bản tĩnh, build lại FE để cập nhật biến `VITE_`. Reverse proxy của môi trường triển khai cần chuyển prefix API tương ứng tới BE. Không đặt khóa bí mật vào biến `VITE_` vì giá trị được đưa vào bundle trình duyệt.
 
