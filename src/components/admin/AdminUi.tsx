@@ -34,10 +34,10 @@ export function ChannelBadge({ value }: { value: Channel }) {
   return <span className={`badge channel channel-${value.toLowerCase()}`}>{value}</span>;
 }
 
-export function ErrorNotice({ message, onRetry }: { message: string; onRetry?: () => void }) {
+export function ErrorNotice({ onRetry }: { onRetry?: () => void }) {
   return (
-    <div className="notice notice-error" role="alert">
-      <div><strong>Không tải được dữ liệu</strong><span>{message}</span></div>
+    <div className="notice notice-error" role="status">
+      <div><strong>Không thể cập nhật dữ liệu</strong><span>Nếu có dữ liệu cũ, đó là kết quả từ lần tải thành công trước.</span></div>
       {onRetry && <button className="button button-quiet" onClick={onRetry}>Thử lại</button>}
     </div>
   );

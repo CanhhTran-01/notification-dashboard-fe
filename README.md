@@ -23,6 +23,8 @@ Có thể dùng `.env.local` (đã được Git bỏ qua) để ghi đè giá tr
 - Dead-letter queue: lọc, xem payload gốc và replay event.
 - Tạo draft: tạo cho một người nhận và một kênh, sau đó lên lịch từ màn chi tiết.
 
+Form dùng đủ 16 `EventType` trong [hợp đồng](./docs/contract.md). EMAIL cần template active trên BE cho event đã chọn; database mới chỉ có template WELCOME và OTP. Lỗi API được chuẩn hóa và hiện qua một hệ thống toast ở góc trên bên phải; thao tác ghi hết thời gian chờ cần tải lại dữ liệu để xác nhận kết quả trước khi gửi lại.
+
 Các trường thời gian từ BE là ISO `LocalDateTime` không có offset. Giao diện hiển thị nguyên giờ của BE; môi trường FE/BE cần thống nhất timezone. `SENT` là trạng thái xử lý, không chứng minh người nhận đã đọc; PUSH hiện được mô phỏng. `204` của retry/replay xác nhận thao tác API, không xác nhận gửi thành công.
 
 BE demo hiện chưa có xác thực/phân quyền cho các route admin. Cần bổ sung bảo vệ trước khi triển khai ở môi trường có người dùng thực.
@@ -31,5 +33,6 @@ BE demo hiện chưa có xác thực/phân quyền cho các route admin. Cần b
 
 ```bash
 npm run lint
+npm run test
 npm run build
 ```

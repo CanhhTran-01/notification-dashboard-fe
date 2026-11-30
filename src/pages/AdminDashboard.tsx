@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import toast, { Toaster } from 'react-hot-toast';
 import { API_BASE_URL } from '../config';
 import { CreateDraftForm } from '../components/admin/CreateDraftForm';
 import { DashboardOverview } from '../components/admin/DashboardOverview';
@@ -9,6 +8,7 @@ import { Icon } from '../components/admin/AdminUi';
 import { NotificationDetailModal } from '../components/admin/NotificationDetailModal';
 import { NotificationsTable } from '../components/admin/NotificationsTable';
 import { PageSkeleton } from '../components/admin/Skeletons';
+import { reportSuccess } from '../toasts/store';
 
 type Tab = 'dashboard' | 'notifications' | 'failed' | 'dlq';
 const tabs: { id: Tab; label: string; icon: 'overview' | 'notifications' | 'failed' | 'dlq'; description: string }[] = [
@@ -99,7 +99,7 @@ export function AdminDashboard() {
 
   const mutated = (message: string) => {
     setRevision(value => value + 1);
-    toast.success(message, { duration: 5000 });
+    reportSuccess(message);
   };
 
   const current = tabs.find(item => item.id === tab)!;
@@ -129,7 +129,6 @@ export function AdminDashboard() {
         <div className="draft-dialog-body"><CreateDraftForm onCreated={item => { closeDraft(); mutated('Đã tạo draft. Kiểm tra chi tiết và lên lịch khi sẵn sàng.'); setDetailId(item.id); }} /></div>
       </div>
     </div>}
-    {detailId && <NotificationDetailModal id={detailId} revision={revision} onClose={() => setDetailId(null)} onMutated={mutated} />}
-    <Toaster position="bottom-right" toastOptions={{ style: { background: '#16213a', color: '#fff', fontSize: '13px', maxWidth: '440px' } }} />
+    {detailId && <NotificationDetailModal key={detailId} id={detailId} revision={revision} onClose={() => setDetailId(null)} onMutated={mutated} />}
   </div>;
 }

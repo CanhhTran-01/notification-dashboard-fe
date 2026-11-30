@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import toast from 'react-hot-toast';
 import { adminApi } from '../../api/adminApi';
+import { ApiError } from '../../api/errors';
 import { useDialogKeyboard } from '../../hooks/useDialogKeyboard';
+import { reportSuccess } from '../../toasts/store';
 import type { DeadLetterEventResponse, PageModel } from '../../types/admin';
-import { formatDateTime, getErrorMessage, minimumLoadingDelay } from '../../utils/admin';
+import { formatDateTime, minimumLoadingDelay } from '../../utils/admin';
 import { DetailModal, EmptyState, ErrorNotice, Pagination } from './AdminUi';
 import { TableSkeleton } from './Skeletons';
 
@@ -18,17 +19,16 @@ export function DeadLetterEventsTable({ revision }: { revision: number }) {
   const [pageSize, setPageSize] = useState(10);
   const [data, setData] = useState<PageModel<DeadLetterEventResponse> | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<DeadLetterEventResponse | null>(null);
   const [confirmReplay, setConfirmReplay] = useState(false);
   const [replaying, setReplaying] = useState(false);
-  const [replayError, setReplayError] = useState('');
   const replayDialogRef = useDialogKeyboard<HTMLDivElement>(() => setConfirmReplay(false), confirmReplay);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setError('');
+    setLoading(true); setError(false);
     void Promise.allSettled([
       adminApi.getDeadLetterEvents({ ...filters, pageNumber: page, pageSize }, controller.signal),
       minimumLoadingDelay(),
@@ -37,7 +37,7 @@ export function DeadLetterEventsTable({ revision }: { revision: number }) {
       if (result.status === 'fulfilled') {
         if (page > 0 && result.value.page.totalPages <= page) { setPage(0); return; }
         setData(result.value);
-      } else { setData(null); setError(getErrorMessage(result.reason)); }
+      } else { setError(true); }
       setLoading(false);
     });
     return () => controller.abort();
@@ -54,13 +54,17 @@ export function DeadLetterEventsTable({ revision }: { revision: number }) {
 
   const replay = async () => {
     if (!selected) return;
-    setReplaying(true); setReplayError('');
+    setReplaying(true);
     try {
       await adminApi.replay(selected.id, selected.queueName);
       setConfirmReplay(false); setSelected(null);
-      setRefresh(value => value + 1);
-      toast.success('Đã publish lại event vào external exchange và đánh dấu resolved. Các kênh có thể vẫn đang xử lý.');
-    } catch (cause) { setReplayError(getErrorMessage(cause)); }
+      setPage(0); setRefresh(value => value + 1);
+      reportSuccess('Đã publish lại event vào external exchange và đánh dấu resolved. Các kênh có thể vẫn đang xử lý.');
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 2005) {
+        setConfirmReplay(false); setSelected(null); setPage(0); setRefresh(value => value + 1);
+      }
+    }
     finally { setReplaying(false); }
   };
 
@@ -75,7 +79,10 @@ export function DeadLetterEventsTable({ revision }: { revision: number }) {
     </section>
     <section className="panel">
       <div className="panel-header"><div><span className="eyebrow">Broker events</span><h2>Danh sách dead-letter</h2></div><button className="button button-secondary" onClick={() => setRefresh(value => value + 1)}>Làm mới</button></div>
-      {loading ? <TableSkeleton columns={7} rows={6} /> : error ? <ErrorNotice message={error} onRetry={() => setRefresh(value => value + 1)} /> : data && <>
+      {loading && !data ? <TableSkeleton columns={7} rows={6} /> : <>
+        {error && <ErrorNotice onRetry={() => setRefresh(value => value + 1)} />}
+        {loading && data && <p className="data-note loading-note">Đang cập nhật dead-letter…</p>}
+        {data && <>
         {data.content.length === 0 ? <EmptyState title="Không có event phù hợp" description="Hãy đổi bộ lọc hoặc kiểm tra dữ liệu DLQ trên BE." /> :
           <div className="table-wrap"><table className="data-table"><thead><tr><th>Dead-letter ID</th><th>Queue</th><th>Lý do lỗi</th><th>Retry</th><th>Trạng thái</th><th>Thời điểm tạo</th><th></th></tr></thead><tbody>
             {data.content.map(event => <tr key={event.id}>
@@ -89,11 +96,12 @@ export function DeadLetterEventsTable({ revision }: { revision: number }) {
             </tr>)}
           </tbody></table></div>}
         <Pagination data={data} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={size => { setPage(0); setPageSize(size); }} />
+        </>}
       </>}
     </section>
     {selected && <DetailModal eyebrow="Chi tiết dead-letter event" title="Event DLQ" onClose={() => { setSelected(null); setConfirmReplay(false); }} suspended={confirmReplay}>
       <div className="detail-stack"><div className="detail-heading"><div className="mono detail-id">{selected.id}</div><span className={`badge ${selected.resolved ? 'resolved' : 'unresolved'}`}>{selected.resolved ? 'RESOLVED' : 'CHƯA XỬ LÝ'}</span></div>
-        {!selected.resolved && <button className="button button-danger" onClick={() => { setReplayError(''); setConfirmReplay(true); }}>Replay event</button>}
+        {!selected.resolved && <button className="button button-danger" onClick={() => setConfirmReplay(true)}>Replay event</button>}
         <section className="detail-section"><h3>Thông tin event</h3><dl className="detail-grid"><div className="detail-wide"><dt>Queue name</dt><dd className="mono">{selected.queueName}</dd></div><div><dt>Số lần retry</dt><dd>{selected.retryCount}</dd></div><div><dt>Thời điểm tạo</dt><dd className="mono">{formatDateTime(selected.createdAt)}</dd></div><div className="detail-wide"><dt>Lý do lỗi</dt><dd className="error-text">{selected.errorReason || '—'}</dd></div></dl></section>
         <section className="detail-section"><h3>Payload gốc</h3><pre className="json-view">{selected.payload}</pre></section>
         <p className="data-note">Replay publish vào external exchange và đánh dấu resolved sau khi gọi publish; phản hồi 204 không xác nhận kênh đã gửi xong.</p>
@@ -103,7 +111,6 @@ export function DeadLetterEventsTable({ revision }: { revision: number }) {
       <span className="eyebrow">Xác nhận thao tác</span><h2 id="replay-title">Replay event DLQ?</h2>
       <p className="muted">Event sẽ được publish lại vào external exchange. Queue name dưới đây chỉ dùng để tìm đúng bản ghi.</p>
       <div className="info-box mono">{selected.queueName}<small>{selected.id}</small></div>
-      {replayError && <p className="field-error" role="alert">{replayError}</p>}
       <div className="modal-actions"><button className="button button-secondary" autoFocus onClick={() => setConfirmReplay(false)}>Hủy</button><button className="button button-danger" disabled={replaying} onClick={() => void replay()}>{replaying ? 'Đang replay…' : 'Xác nhận replay'}</button></div>
     </div></div>, document.body)}
   </div>;

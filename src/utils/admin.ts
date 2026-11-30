@@ -1,4 +1,23 @@
-import type { NotificationFilters } from '../types/admin';
+import type { EventType, NotificationFilters } from '../types/admin';
+
+export const EVENT_TYPE_LABELS: Record<EventType, string> = {
+  GLOBAL: 'Chung',
+  WELCOME: 'Chào mừng',
+  EMAIL_VERIFICATION: 'Xác minh email',
+  PASSWORD_RESET: 'Đặt lại mật khẩu',
+  PASSWORD_CHANGED: 'Đổi mật khẩu',
+  ACCOUNT_LOCKED: 'Khóa tài khoản',
+  ACCOUNT_UNLOCKED: 'Mở khóa tài khoản',
+  NEW_DEVICE_LOGIN: 'Đăng nhập thiết bị mới',
+  OTP: 'Mã OTP',
+  ACCOUNT_DELETED: 'Xóa tài khoản',
+  SYSTEM_ANNOUNCEMENT: 'Thông báo hệ thống',
+  MAINTENANCE_NOTICE: 'Bảo trì',
+  ADMISSION_UPDATE: 'Cập nhật tuyển sinh',
+  COURSE_REGISTRATION_OPEN: 'Mở đăng ký khóa học',
+  EXAM_SCORE_UPDATED: 'Cập nhật điểm thi',
+  ACADEMIC_WARNING: 'Cảnh báo học tập',
+};
 
 export type FilterDraft = {
   status: string;

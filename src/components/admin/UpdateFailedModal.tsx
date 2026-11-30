@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { adminApi } from '../../api/adminApi';
+import { ApiError } from '../../api/errors';
 import { useDialogKeyboard } from '../../hooks/useDialogKeyboard';
 import type { NotificationResponse } from '../../types/admin';
 import { getErrorMessage, parseJsonObject } from '../../utils/admin';
 
-export function UpdateFailedModal({ item, onClose, onSuccess }: {
+export function UpdateFailedModal({ item, onClose, onSuccess, onStale }: {
   item: NotificationResponse;
   onClose: () => void;
   onSuccess: () => void;
+  onStale: () => void;
 }) {
   const [payload, setPayload] = useState(JSON.stringify(item.payload ?? {}, null, 2));
   const [errorMessage, setErrorMessage] = useState(item.errorMessage ?? '');
@@ -29,7 +31,9 @@ export function UpdateFailedModal({ item, onClose, onSuccess }: {
     try {
       await adminApi.updateFailed(item.id, { payload: parsed, errorMessage });
       onSuccess();
-    } catch (cause) { setError(getErrorMessage(cause)); }
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 2002) onStale();
+    }
     finally { setSaving(false); }
   };
 

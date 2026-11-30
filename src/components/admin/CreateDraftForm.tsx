@@ -2,11 +2,11 @@ import { useState } from 'react';
 import { adminApi } from '../../api/adminApi';
 import { CHANNELS, EVENT_TYPES, SOURCES } from '../../types/admin';
 import type { Channel, CreateNotificationRequest, EventType, NotificationResponse, ServiceSource } from '../../types/admin';
-import { getErrorMessage, parseJsonObject } from '../../utils/admin';
+import { EVENT_TYPE_LABELS, getErrorMessage, parseJsonObject } from '../../utils/admin';
 
 const initialForm: CreateNotificationRequest = {
   eventId: '', source: 'EDUHUB_SERVICE', recipientId: '', recipientContact: '',
-  channel: 'EMAIL', eventType: 'GLOBAL', payload: {},
+  channel: 'IN_APP', eventType: 'COURSE_REGISTRATION_OPEN', payload: {},
 };
 
 export function CreateDraftForm({ onCreated }: { onCreated: (item: NotificationResponse) => void }) {
@@ -52,7 +52,7 @@ export function CreateDraftForm({ onCreated }: { onCreated: (item: NotificationR
       });
       setForm(initialForm); setPayloadText('{}');
       onCreated(created);
-    } catch (cause) { setError(getErrorMessage(cause)); }
+    } catch { /* API client reports the failure through the shared toast. */ }
     finally { setSaving(false); }
   };
 
@@ -63,14 +63,14 @@ export function CreateDraftForm({ onCreated }: { onCreated: (item: NotificationR
         <form id="create-draft-form" className="draft-form" onSubmit={submit}>
         <div className="form-section"><h3>1. Sự kiện</h3><div className="form-grid">
           <label className="field"><span>Event ID *</span><input className="input mono" required value={form.eventId} onChange={event => setForm(previous => ({ ...previous, eventId: event.target.value }))} placeholder="vd. admin-course-123-user-123" /></label>
-          <label className="field"><span>Event type *</span><select className="select" value={form.eventType} onChange={event => setForm(previous => ({ ...previous, eventType: event.target.value as EventType }))}>{EVENT_TYPES.map(type => <option key={type} value={type}>{type}</option>)}</select></label>
+          <label className="field"><span>Event type *</span><select className="select" value={form.eventType} onChange={event => setForm(previous => ({ ...previous, eventType: event.target.value as EventType }))}>{EVENT_TYPES.map(type => <option key={type} value={type}>{type} · {EVENT_TYPE_LABELS[type]}</option>)}</select></label>
           <label className="field"><span>Source *</span><select className="select" value={form.source} onChange={event => setForm(previous => ({ ...previous, source: event.target.value as ServiceSource }))}>{SOURCES.map(source => <option key={source} value={source}>{source}</option>)}</select></label>
           <label className="field"><span>Kênh *</span><select className="select" value={form.channel} onChange={event => updateChannel(event.target.value as Channel)}>{CHANNELS.map(channel => <option key={channel} value={channel}>{channel}</option>)}</select></label>
         </div></div>
         <div className="form-section"><h3>2. Người nhận</h3><div className="form-grid">
           <label className="field"><span>Recipient ID {form.channel === 'IN_APP' ? '*' : ''}</span><input className="input mono" required={form.channel === 'IN_APP'} value={form.recipientId || ''} onChange={event => updateRecipientId(event.target.value)} placeholder="User ID" /></label>
           <label className="field"><span>Recipient contact *</span><input className="input mono" required value={form.recipientContact} readOnly={form.channel === 'IN_APP'} type={form.channel === 'EMAIL' ? 'email' : 'text'} onChange={event => setForm(previous => ({ ...previous, recipientContact: event.target.value }))} placeholder={form.channel === 'EMAIL' ? 'name@example.com' : form.channel === 'PUSH' ? 'Device token' : 'Tự lấy từ Recipient ID'} /></label>
-        </div><p className="field-help">{form.channel === 'IN_APP' ? 'IN_APP dùng cùng user ID cho recipientId và recipientContact.' : form.channel === 'EMAIL' ? 'EMAIL dùng địa chỉ email làm contact.' : 'PUSH dùng device token; kênh này hiện được BE mô phỏng.'}</p></div>
+        </div><p className="field-help">{form.channel === 'IN_APP' ? 'IN_APP dùng cùng user ID cho recipientId và recipientContact.' : form.channel === 'EMAIL' ? 'EMAIL dùng địa chỉ email làm contact. Chỉ WELCOME và OTP có sẵn template; event khác cần template active trên BE.' : 'PUSH dùng device token; kênh này hiện được BE mô phỏng.'}</p></div>
         <div className="form-section"><div className="field-heading"><h3>3. Payload JSON</h3><button type="button" className="text-link" onClick={formatPayload}>Định dạng JSON</button></div>
           <textarea className="textarea code-editor" aria-label="Payload JSON" rows={8} spellCheck={false} value={payloadText} onChange={event => { setPayloadText(event.target.value); setError(''); }} />
           <p className="field-help">Payload là object JSON. Nếu dùng action, chỉ lưu dữ liệu như <code>type</code> và <code>params</code>; ứng dụng nhúng tự xử lý điều hướng.</p>

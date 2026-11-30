@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { adminApi } from '../../api/adminApi';
 import { CHANNELS, SOURCES, STATUSES } from '../../types/admin';
 import type { NotificationFilters, NotificationResponse, NotificationStats } from '../../types/admin';
-import { formatDateTime, formatNumber, getErrorMessage, minimumLoadingDelay } from '../../utils/admin';
+import { formatDateTime, formatNumber, minimumLoadingDelay } from '../../utils/admin';
 import { ChannelBadge, EmptyState, ErrorNotice, StatusBadge } from './AdminUi';
 import { NotificationFilterBar } from './NotificationFilterBar';
 import { DashboardSkeleton, TableSkeleton } from './Skeletons';
@@ -20,16 +20,16 @@ export function DashboardOverview({ revision, onOpenDetail, onNavigate }: {
   const [stats, setStats] = useState<NotificationStats | null>(null);
   const [recent, setRecent] = useState<NotificationResponse[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [recentError, setRecentError] = useState('');
+  const [error, setError] = useState(false);
+  const [recentError, setRecentError] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
       setLoading(true);
-      setError('');
-      setRecentError('');
+      setError(false);
+      setRecentError(false);
       const [statsResult, recentResult] = await Promise.allSettled([
         adminApi.getStats(filters, controller.signal),
         adminApi.getFailedNotifications(0, 5, controller.signal),
@@ -37,9 +37,9 @@ export function DashboardOverview({ revision, onOpenDetail, onNavigate }: {
       ]);
       if (controller.signal.aborted) return;
       if (statsResult.status === 'fulfilled') setStats(statsResult.value);
-      else { setStats(null); setError(getErrorMessage(statsResult.reason)); }
+      else { setError(true); }
       if (recentResult.status === 'fulfilled') setRecent(recentResult.value.content);
-      else { setRecent([]); setRecentError(getErrorMessage(recentResult.reason)); }
+      else { setRecentError(true); }
       setLoading(false);
     }
     void load();
@@ -65,7 +65,9 @@ export function DashboardOverview({ revision, onOpenDetail, onNavigate }: {
         <NotificationFilterBar onApply={setFilters} />
       </section>
 
-      {loading ? <DashboardSkeleton /> : error ? <ErrorNotice message={error} onRetry={() => setRefresh(value => value + 1)} /> : stats && <>
+      {loading && !stats ? <DashboardSkeleton /> : <>
+        {error && <ErrorNotice onRetry={() => setRefresh(value => value + 1)} />}
+        {stats && <>
         <section className="metric-grid" aria-label="Chỉ số chính">
           {([
             ['Tổng bản ghi', total, 'total'],
@@ -132,6 +134,7 @@ export function DashboardOverview({ revision, onOpenDetail, onNavigate }: {
             </section>
           </div>
         </div>
+        </>}
       </>}
 
       <section className="panel">
@@ -139,7 +142,8 @@ export function DashboardOverview({ revision, onOpenDetail, onNavigate }: {
           <div><span className="eyebrow">Vận hành · toàn hệ thống</span><h2>Thông báo lỗi gần đây</h2></div>
           <button className="button button-secondary" onClick={() => onNavigate('failed')}>Xem màn xử lý lỗi</button>
         </div>
-        {loading ? <TableSkeleton rows={3} /> : recentError ? <ErrorNotice message={recentError} onRetry={() => setRefresh(value => value + 1)} /> : recent.length === 0 ?
+        {recentError && <ErrorNotice onRetry={() => setRefresh(value => value + 1)} />}
+        {loading && recent.length === 0 ? <TableSkeleton rows={3} /> : recent.length === 0 && recentError ? null : recent.length === 0 ?
           <EmptyState title="Chưa có thông báo FAILED" description="Danh sách lỗi mới nhất hiện đang trống." /> :
           <div className="table-wrap"><table className="data-table"><thead><tr><th>Notification / Event</th><th>Kênh</th><th>Người nhận</th><th>Lỗi</th><th>Thời điểm tạo</th><th></th></tr></thead>
             <tbody>{recent.map(item => <tr key={item.id}>

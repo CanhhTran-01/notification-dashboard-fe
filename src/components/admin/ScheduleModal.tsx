@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { adminApi } from '../../api/adminApi';
+import { ApiError } from '../../api/errors';
 import { useDialogKeyboard } from '../../hooks/useDialogKeyboard';
 import type { NotificationResponse } from '../../types/admin';
-import { getErrorMessage, toLocalDateTime } from '../../utils/admin';
+import { toLocalDateTime } from '../../utils/admin';
 
-export function ScheduleModal({ item, onClose, onSuccess }: {
+export function ScheduleModal({ item, onClose, onSuccess, onStale }: {
   item: NotificationResponse;
   onClose: () => void;
   onSuccess: () => void;
+  onStale: () => void;
 }) {
   const [scheduledAt, setScheduledAt] = useState(item.scheduledAt?.slice(0, 16) ?? '');
   const [saving, setSaving] = useState(false);
@@ -17,14 +19,13 @@ export function ScheduleModal({ item, onClose, onSuccess }: {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!scheduledAt) { setError('Chọn thời điểm gửi.'); return; }
-    if (new Date(scheduledAt).getTime() < Date.now()) {
-      setError('Thời điểm gửi phải từ hiện tại trở đi.'); return;
-    }
     setSaving(true); setError('');
     try {
       await adminApi.schedule(item.id, toLocalDateTime(scheduledAt));
       onSuccess();
-    } catch (cause) { setError(getErrorMessage(cause)); }
+    } catch (cause) {
+      if (cause instanceof ApiError && (cause.code === 2002 || cause.code === 2012)) onStale();
+    }
     finally { setSaving(false); }
   };
 
